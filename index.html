@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>枪皮检视 · 皮肤展览馆</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html,body { height:100%; overflow:hidden; background:#0d1020; font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif; color:#e8ecf5; }
+  #wrap { position:relative; width:100%; height:100%; }
+  canvas { display:block; width:100%; height:100%; }
+  #topbar { position:absolute; top:0; left:0; right:0; padding:14px 16px; display:flex; align-items:center; justify-content:space-between; background:linear-gradient(180deg, rgba(10,12,26,.85), transparent); pointer-events:none; }
+  #title { font-size:18px; font-weight:700; letter-spacing:2px; }
+  #title small { display:block; font-size:11px; opacity:.6; font-weight:400; letter-spacing:1px; }
+  #hp-info { text-align:right; font-size:12px; opacity:.85; line-height:1.6; }
+  #skins { position:absolute; left:0; right:0; bottom:0; padding:12px 12px 16px; display:flex; gap:10px; overflow-x:auto; background:linear-gradient(0deg, rgba(10,12,26,.92), transparent); scrollbar-width:none; }
+  #skins::-webkit-scrollbar { display:none; }
+  .skin-card { flex:0 0 auto; width:86px; border-radius:14px; cursor:pointer; background:rgba(255,255,255,.06); border:1px solid rgba(255,255,255,.12); padding:8px; text-align:center; transition:transform .15s, border-color .15s, background .15s; }
+  .skin-card.active { border-color:#ffd66b; background:rgba(255,214,107,.14); transform:translateY(-4px); }
+  .skin-card .dot { width:100%; height:44px; border-radius:10px; margin-bottom:6px; }
+  .skin-card .nm { font-size:12px; font-weight:600; }
+  .skin-card .tag { font-size:10px; opacity:.6; }
+  #actions { position:absolute; right:14px; bottom:150px; display:flex; flex-direction:column; gap:10px; }
+  .btn { width:56px; height:56px; border-radius:50%; border:1px solid rgba(255,255,255,.2); background:rgba(255,255,255,.1); color:#fff; font-size:20px; cursor:pointer; display:flex; align-items:center; justify-content:center; backdrop-filter:blur(6px); }
+  .btn:active { background:rgba(255,255,255,.25); }
+  #tip { position:absolute; top:70px; left:16px; font-size:12px; opacity:.7; line-height:1.7; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <canvas id="cv"></canvas>
+  <div id="topbar">
+    <div id="title">枪皮展览馆<small>SKIN INSPECTOR · 立体检视</small></div>
+    <div id="hp-info">
+      <div id="skinName">炽金流火</div>
+      <div id="skinTag">传说 · 炽热熔岩</div>
+    </div>
+  </div>
+  <div id="tip">拖拽 / 滑动 → 旋转检视<br>点击按钮 → 检视动作<br>底部选皮肤</div>
+  <div id="actions">
+    <div class="btn" id="actSpin">🔄</div>
+    <div class="btn" id="actFlip">🔫</div>
+  </div>
+  <div id="skins"></div>
+</div>
+<script>
+const cv = document.getElementById('cv');
+const ctx = cv.getContext('2d');
+let W=0,H=0,DPR=Math.min(window.devicePixelRatio||1,2);
+function resize(){ W=window.innerWidth; H=window.innerHeight; cv.width=W*DPR; cv.height=H*DPR; cv.style.width=W+'px'; cv.style.height=H+'px'; ctx.setTransform(DPR,0,0,DPR,0,0); }
+window.addEventListener('resize', resize); resize();
+const SKINS = [
+  { name:'炽金流火', tag:'传说 · 炽热熔岩', body:'#3a1512', bodyLight:'#7a2a1a', bodyDark:'#1c0807', accent:'#ff7a2b', accent2:'#ffd66b', metal:'#c9a24a', glow:'#ff8a3a', grip:'#241010', trail:'#ff9a44' },
+  { name:'苍霜凝雪', tag:'史诗 · 冰晶寒锋', body:'#16263a', bodyLight:'#3a6384', bodyDark:'#0a1420', accent:'#7fd4ff', accent2:'#e6f6ff', metal:'#9fc4d8', glow:'#8fd8ff', grip:'#0e1a26', trail:'#9fe0ff' },
+  { name:'幽冥紫电', tag:'传说 · 暗夜雷霆', body:'#1d1230', bodyLight:'#4a2d78', bodyDark:'#0d0718', accent:'#a06bff', accent2:'#e0c6ff', metal:'#8a7aa8', glow:'#b07aff', grip:'#150b24', trail:'#b78aff' },
+  { name:'青竹墨韵', tag:'典藏 · 水墨竹影', body:'#1c2418', bodyLight:'#3f5a34', bodyDark:'#0c120a', accent:'#7fc97a', accent2:'#e8f2d8', metal:'#9a9a86', glow:'#8fdc8a', grip:'#141a10', trail:'#9fe89a' },
+  { name:'赤墨玄铁', tag:'稀有 · 暗钢利刃', body:'#26262a', bodyLight:'#4a4a52', bodyDark:'#121214', accent:'#e04848', accent2:'#f2e2e2', metal:'#7a7a82', glow:'#ff5a5a', grip:'#1a1a1e', trail:'#ff6a6a' },
+  { name:'鎏金尊享', tag:'典藏 · 纯金典藏', body:'#5a4216', bodyLight:'#a8842e', bodyDark:'#2a1e08', accent:'#ffe08a', accent2:'#fff6d8', metal:'#e8c86a', glow:'#ffe89a', grip:'#2a2010', trail:'#ffe89a' }
+];
+let cur=0, skin=SKINS[0];
+let yaw=0, pitch=0, autoRotate=true, inspectAnim=0, inspectMode=0, dragging=false, lastX=0, lastY=0, animT=0;
+function shade(hex, amt){ const c=hex.replace('#',''); let r=parseInt(c.slice(0,2),16),g=parseInt(c.slice(2,4),16),b=parseInt(c.slice(4,6),16); r=Math.max(0,Math.min(255,r+amt)); g=Math.max(0,Math.min(255,g+amt)); b=Math.max(0,Math.min(255,b+amt)); return `rgb(${r},${g},${b})`; }
+function rr(x,y,w,h,r){ ctx.beginPath(); ctx.moveTo(x+r,y); ctx.arcTo(x+w,y,x+w,y+h,r); ctx.arcTo(x+w,y+h,x,y+h,r); ctx.arcTo(x,y+h,x,y,r); ctx.arcTo(x,y,x+w,y,r); ctx.closePath(); }
+function drawGun(cx, cy, scale){
+  const s=skin; ctx.save(); ctx.translate(cx,cy); ctx.scale(scale,scale);
+  const swing=Math.sin(inspectAnim*Math.PI)*14;
+  ctx.rotate(Math.sin(inspectAnim*Math.PI)*0.12+swing*0.002);
+  const persp=Math.cos(yaw); const sx=Math.max(0.35,Math.abs(persp)); ctx.scale(sx,1);
+  const gunLen=340, bodyH=46;
+  ctx.save(); ctx.fillStyle='rgba(0,0,0,.35)'; ctx.beginPath(); ctx.ellipse(0,70,150,16,0,0,Math.PI*2); ctx.fill(); ctx.restore();
+  ctx.fillStyle=s.bodyDark; rr(-gunLen/2,-bodyH/2+10,gunLen,bodyH,10); ctx.fill();
+  const grad=ctx.createLinearGradient(0,-bodyH/2,0,bodyH/2); grad.addColorStop(0,s.bodyLight); grad.addColorStop(0.35,s.body); grad.addColorStop(0.8,s.bodyDark); grad.addColorStop(1,'#000000'); ctx.fillStyle=grad; rr(-gunLen/2,-bodyH/2,gunLen,bodyH,10); ctx.fill();
+  const hl=ctx.createLinearGradient(-gunLen/2,0,gunLen/2,0); hl.addColorStop(0,'transparent'); hl.addColorStop(0.3,'rgba(255,255,255,.5)'); hl.addColorStop(0.7,'rgba(255,255,255,.15)'); hl.addColorStop(1,'transparent'); ctx.fillStyle=hl; ctx.globalAlpha=0.5; rr(-gunLen/2+10,-bodyH/2+5,gunLen-20,6,3); ctx.fill(); ctx.globalAlpha=1;
+  ctx.fillStyle='rgba(0,0,0,.45)'; rr(-gunLen/2,bodyH/2-8,gunLen,8,4); ctx.fill();
+  ctx.save(); rr(-gunLen/2,-bodyH/2,gunLen,bodyH,10); ctx.clip();
+  const t=animT*0.6;
+  for(let i=0;i<3;i++){ const px=-gunLen/2+((t*60+i*120)%(gunLen+120))-60; const g2=ctx.createLinearGradient(px-20,0,px+20,0); g2.addColorStop(0,'transparent'); g2.addColorStop(0.5,s.accent); g2.addColorStop(1,'transparent'); ctx.fillStyle=g2; ctx.globalAlpha=0.35; ctx.fillRect(px-20,-bodyH/2,40,bodyH); }
+  ctx.globalAlpha=1; ctx.strokeStyle=s.accent2; ctx.globalAlpha=0.5; ctx.lineWidth=2;
+  for(let i=0;i<5;i++){ const lx=-gunLen/2+40+i*60; ctx.beginPath(); ctx.moveTo(lx,-bodyH/2+10); ctx.lineTo(lx+18,bodyH/2-10); ctx.stroke(); }
+  ctx.globalAlpha=1; ctx.restore();
+  ctx.fillStyle=s.bodyDark; rr(60,-bodyH/2+12,gunLen/2-40,bodyH-16,8); ctx.fill();
+  const mg=ctx.createLinearGradient(0,-bodyH/2,0,bodyH/2); mg.addColorStop(0,s.bodyLight); mg.addColorStop(1,s.bodyDark); ctx.fillStyle=mg; rr(56,-bodyH/2+4,gunLen/2-36,bodyH-16,8); ctx.fill();
+  const bgl=ctx.createLinearGradient(0,-7,0,7); bgl.addColorStop(0,shade(s.metal,-40)); bgl.addColorStop(0.5,shade(s.metal,40)); bgl.addColorStop(1,shade(s.metal,-50)); ctx.fillStyle=bgl; rr(120,-7,gunLen/2-30,14,6); ctx.fill();
+  ctx.fillStyle=s.bodyDark; rr(gunLen/2-14,-12,22,24,5); ctx.fill();
+  ctx.fillStyle=s.grip; rr(-70,bodyH/2-6,52,70,10); ctx.fill(); ctx.fillStyle=shade(s.grip,20); rr(-64,bodyH/2-2,10,62,5); ctx.fill();
+  ctx.strokeStyle=s.accent; ctx.globalAlpha=.6; ctx.lineWidth=2;
+  for(let i=0;i<3;i++){ ctx.beginPath(); ctx.moveTo(-66,bodyH/2+18+i*16); ctx.lineTo(-24,bodyH/2+18+i*16); ctx.stroke(); }
+  ctx.globalAlpha=1;
+  ctx.fillStyle=s.bodyDark; rr(10,bodyH/2-4,50,64,8); ctx.fill(); ctx.fillStyle=s.bodyLight; rr(16,bodyH/2-2,38,60,6); ctx.fill();
+  ctx.fillStyle=s.bodyDark; rr(-30,-bodyH/2-26,90,22,8); ctx.fill(); ctx.fillStyle=s.metal; rr(-24,-bodyH/2-22,78,14,6); ctx.fill();
+  ctx.fillStyle=s.accent2; ctx.globalAlpha=.8; ctx.beginPath(); ctx.arc(56,-bodyH/2-15,6,0,Math.PI*2); ctx.fill(); ctx.globalAlpha=1;
+  ctx.fillStyle=s.accent; ctx.globalAlpha=.9; rr(-gunLen/2+20,-8,6,16,2); ctx.fill(); ctx.globalAlpha=1;
+  ctx.restore();
+}
+function drawPerson(px, py, scale){
+  ctx.save(); ctx.translate(px,py); ctx.scale(scale,scale);
+  const walk=Math.sin(animT*2)*3;
+  ctx.rotate(Math.sin(inspectAnim*Math.PI)*0.06);
+  ctx.fillStyle='rgba(0,0,0,.35)'; ctx.beginPath(); ctx.ellipse(0,150,70,12,0,0,Math.PI*2); ctx.fill();
+  ctx.fillStyle='#2a2218'; rr(-22,60,20,80+walk,8); ctx.fill(); rr(2,60,20,80-walk,8); ctx.fill();
+  ctx.fillStyle='#18130c'; rr(-26,138+walk,26,14,6); ctx.fill(); rr(0,138-walk,26,14,6); ctx.fill();
+  const bodyGrad=ctx.createLinearGradient(-40,0,40,0); bodyGrad.addColorStop(0,'#6a3a20'); bodyGrad.addColorStop(0.5,'#9a5a30'); bodyGrad.addColorStop(1,'#4a2814'); ctx.fillStyle=bodyGrad; rr(-34,-30,68,96,16); ctx.fill();
+  ctx.strokeStyle='#e8c86a'; ctx.lineWidth=2; ctx.globalAlpha=.8; rr(-34,-30,68,96,16); ctx.stroke(); ctx.globalAlpha=1;
+  ctx.fillStyle='#3a2414'; rr(-34,40,68,14,4); ctx.fill(); ctx.fillStyle='#e8c86a'; rr(-6,40,12,14,3); ctx.fill();
+  ctx.strokeStyle='#e8d8a0'; ctx.lineWidth=6; ctx.lineCap='round'; const fl=Math.sin(animT*3)*8;
+  ctx.beginPath(); ctx.moveTo(-30,0); ctx.quadraticCurveTo(-60,20+fl,-70,50+fl); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(30,0); ctx.quadraticCurveTo(60,20-fl,70,50-fl); ctx.stroke();
+  ctx.fillStyle='#7a4626'; rr(-40,-18,18,56,8); ctx.fill();
+  ctx.fillStyle='#9a5a30'; rr(14,-12,46,18,8); ctx.fill();
+  ctx.fillStyle='#f0c8a0'; ctx.beginPath(); ctx.arc(62,-3,9,0,Math.PI*2); ctx.fill();
+  ctx.fillStyle='#c98a3a';
+  ctx.beginPath(); ctx.moveTo(-20,-72); ctx.lineTo(-30,-100); ctx.lineTo(-6,-80); ctx.closePath(); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(20,-72); ctx.lineTo(30,-100); ctx.lineTo(6,-80); ctx.closePath(); ctx.fill();
+  ctx.fillStyle='#f6d8b8'; ctx.beginPath(); ctx.arc(0,-52,30,0,Math.PI*2); ctx.fill();
+  const hair=ctx.createLinearGradient(0,-82,0,-40); hair.addColorStop(0,'#e8a83a'); hair.addColorStop(1,'#a86a20'); ctx.fillStyle=hair;
+  ctx.beginPath(); ctx.arc(0,-56,30,Math.PI,0); ctx.lineTo(30,-50); ctx.lineTo(18,-58); ctx.lineTo(10,-48); ctx.lineTo(0,-58); ctx.lineTo(-10,-48); ctx.lineTo(-18,-58); ctx.lineTo(-30,-50); ctx.closePath(); ctx.fill();
+  ctx.fillStyle='#2a1a08'; ctx.beginPath(); ctx.arc(-10,-50,3.2,0,Math.PI*2); ctx.fill(); ctx.beginPath(); ctx.arc(10,-50,3.2,0,Math.PI*2); ctx.fill();
+  ctx.fillStyle='#fff'; ctx.beginPath(); ctx.arc(-11,-51,1.2,0,Math.PI*2); ctx.fill(); ctx.beginPath(); ctx.arc(9,-51,1.2,0,Math.PI*2); ctx.fill();
+  ctx.restore();
+}
+function drawBackground(){
+  const g=ctx.createLinearGradient(0,0,0,H); g.addColorStop(0,'#161a30'); g.addColorStop(0.6,'#0d1020'); g.addColorStop(1,'#080a14'); ctx.fillStyle=g; ctx.fillRect(0,0,W,H);
+  const cx=W/2, cy=H*0.55; const ring=ctx.createRadialGradient(cx,cy,20,cx,cy,260); ring.addColorStop(0,skin.glow+'33'); ring.addColorStop(1,'transparent'); ctx.fillStyle=ring; ctx.beginPath(); ctx.arc(cx,cy,260,0,Math.PI*2); ctx.fill();
+  ctx.strokeStyle='rgba(255,255,255,.05)'; ctx.lineWidth=1;
+  for(let i=0;i<8;i++){ const y=H*0.7+i*24; ctx.beginPath(); ctx.moveTo(0,y); ctx.lineTo(W,y); ctx.stroke(); }
+}
+function loop(){
+  animT+=1/60; if(autoRotate&&!dragging) yaw+=0.006;
+  if(inspectAnim>0){ inspectAnim+=0.02; if(inspectAnim>=1){ inspectAnim=0; inspectMode=0; autoRotate=true; } }
+  drawBackground();
+  const cx=W/2, groundY=H*0.62;
+  drawPerson(W*0.24, groundY-20, Math.min(W,H)/520);
+  drawGun(cx+W*0.08, groundY-40, Math.min(W,H)/620);
+  ctx.save(); ctx.globalAlpha=0.3+Math.sin(animT*3)*0.1; ctx.strokeStyle=skin.glow; ctx.lineWidth=2;
+  ctx.beginPath(); ctx.arc(cx+W*0.08,groundY-40,120+Math.sin(animT*3)*10,0,Math.PI*2); ctx.stroke(); ctx.restore();
+  requestAnimationFrame(loop);
+}
+cv.addEventListener('pointerdown', e=>{ dragging=true; lastX=e.clientX; lastY=e.clientY; autoRotate=false; });
+window.addEventListener('pointermove', e=>{ if(!dragging) return; yaw+=(e.clientX-lastX)*0.01; pitch+=(e.clientY-lastY)*0.01; pitch=Math.max(-0.5,Math.min(0.5,pitch)); lastX=e.clientX; lastY=e.clientY; });
+window.addEventListener('pointerup', ()=>{ dragging=false; });
+document.getElementById('actSpin').onclick=()=>{ inspectMode=1; inspectAnim=0.001; autoRotate=false; };
+document.getElementById('actFlip').onclick=()=>{ inspectMode=2; inspectAnim=0.001; autoRotate=false; };
+const skinsEl=document.getElementById('skins');
+SKINS.forEach((sk,i)=>{ const card=document.createElement('div'); card.className='skin-card'+(i===0?' active':''); card.innerHTML=`<div class="dot" style="background:linear-gradient(135deg,${sk.body},${sk.accent})"></div><div class="nm">${sk.name}</div><div class="tag">${sk.tag.split(' · ')[0]}</div>`; card.onclick=()=>{ cur=i; skin=sk; document.getElementById('skinName').textContent=sk.name; document.getElementById('skinTag').textContent=sk.tag; document.querySelectorAll('.skin-card').forEach(c=>c.classList.remove('active')); card.classList.add('active'); }; skinsEl.appendChild(card); });
+loop();
+</script>
+</body>
+</html>
